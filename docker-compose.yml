@@ -1,0 +1,66 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg15
+    container_name: sks-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: sks_password
+      POSTGRES_DB: sks
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - sks-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: sks-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - sks-network
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: sks-app
+    env_file:
+      - ./sks-backend/.env
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - sks-network
+    command: >
+      sh -c "
+        echo 'Waiting for database...' &&
+        sleep 10 &&
+        echo 'Running migrations...' &&
+        cd backend && npm run migration:run &&
+        echo 'Seeding admin user...' &&
+        npm run seed:admin &&
+        echo 'Seeding prompts...' &&
+        npm run seed:prompts &&
+        echo 'Starting application...' &&
+        node dist/main.js
+      "
+
+volumes:
+  postgres_data:
+
+networks:
+  sks-network:
+    driver: bridge
